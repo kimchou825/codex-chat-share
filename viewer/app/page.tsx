@@ -1,26 +1,12 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { MessageBody } from './Message';
 
+import { QuotaDisplay } from './Quota';
 import { openLink, send, unpack, type Message, type Reply, type Row, type Session } from './chat';
 const day = new Intl.DateTimeFormat('zh-CN', {year:'numeric', month:'long', day:'numeric'});
 const clock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', hour12:false});
-
-function messageText(text: string) {
-  const parts: ReactNode[] = [];
-  let start = 0;
-  for (const match of text.matchAll(/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g)) {
-    parts.push(text.slice(start, match.index));
-    const [token, block, code, bold, label, href] = match;
-    if (block !== undefined) parts.push(<pre key={start}>{block.trimEnd()}</pre>);
-    else if (code) parts.push(<code key={start}>{code}</code>);
-    else if (bold) parts.push(<strong key={start}>{bold}</strong>);
-    else parts.push(<a key={start} href={href} target="_blank" rel="noreferrer noopener">{label}</a>);
-    start = match.index + token.length;
-  }
-  parts.push(text.slice(start));
-  return parts;
-}
 
 function scrollEnd() {
   window.scrollTo(0, document.documentElement.scrollHeight);
@@ -41,9 +27,8 @@ function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => v
       const reply = await send(session, draft.trim(), nickname.trim());
       setDraft('');
       onSent(reply);
-    } catch (error) {
-      setProblem(error instanceof Error && error.message === 'invite'
-        ? '邀请链接已失效，请向分享者索取新链接。' : '发送未确认，消息已保留。请检查连接后重试。');
+    } catch {
+      setProblem('发送未确认，消息已保留。请检查连接后重试。');
     } finally {
       setPending(false);
       input.current?.focus();
@@ -54,7 +39,7 @@ function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => v
       <div className="compose">
         <input aria-label="昵称" placeholder="昵称" title="昵称（选填）" maxLength={16} value={nickname}
           onChange={event => {setName(event.target.value); localStorage.setItem('nickname',event.target.value);}}/>
-        <textarea aria-label="消息" ref={input} placeholder={session.invite ? "向 Codex 提问…" : "写一条消息…"} rows={2} maxLength={3000}
+        <textarea aria-label="消息" ref={input} placeholder="给 Codex 发消息…" rows={2} maxLength={3000}
           readOnly={pending} value={draft} onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -62,12 +47,10 @@ function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => v
               submit();
             }
           }}/>
-        <button type="submit" disabled={pending || !draft.trim()}>{pending ? '发送中' : session.invite ? '提问' : '发送'}</button>
+        <button type="submit" disabled={pending || !draft.trim()}>{pending ? '发送中' : '发送'}</button>
       </div>
       {problem ? <div role="alert">{problem}</div>
-        : <div className="hint">{session.invite
-          ? '所有查看者可见。分享者打开同步窗口和会话后，Codex 会自动回复。'
-          : '所有查看者可见。普通留言不会触发 Codex 回复。'}</div>}
+        : <div className="hint">消息对所有人可见。同步开启后，Codex 会在同一会话中处理请求。</div>}
     </form>
   </footer>;
 }
@@ -141,7 +124,7 @@ export default function Home() {
             fetch('/replies?after=' + cursor, {...opts,headers:{'X-Share-Token':token}})
           ]);
           if (closed) return;
-          if (res.status === 410 || incoming.status === 410) return unavailable('分享者已停止共享。');
+          if (res.status === 410 || incoming.status === 410) return unavailable('当前未共享。请在分享者开始同步后刷新页面。');
           if (res.status === 403 || incoming.status === 403) return unavailable('链接已失效，请向分享者获取完整链接。');
           if (!res.ok) throw Error();
           if (res.status !== 204) {
@@ -188,9 +171,11 @@ export default function Home() {
   return <>
     <header><div className="bar">
       <svg className="logo" aria-hidden="true" width="29" height="29" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M10 4h12a7 7 0 0 1 7 7v7a7 7 0 0 1-7 7H13l-7 4v-5a7 7 0 0 1-3-6v-7a7 7 0 0 1 7-7Z"/><path d="M10 14v2m4-6v10m4-8v6m4-4v2"/></svg>
-      <h1>对话实况</h1><span className="tag">{session?.invite ? '邀请提问' : '共享聊天'}</span>
+      <h1>对话实况</h1><span className="tag">共享聊天</span>
       <span role="status" id="state" className={status === '自动刷新' ? 'live' : 'wait'}>{status}</span>
-    </div></header>
+    </div>
+    {session && <QuotaDisplay session={session}/>}
+    </header>
     <main>
       {note && !items.length && <p id="note">{note}</p>}
       <section aria-label="聊天记录">
@@ -207,11 +192,11 @@ export default function Home() {
             <article className={mine ? 'reply mine' : role}>
               <div className="meta">
                 <b>{label}</b>
-                {role === 'reply' && <span className="source">{item.question ? '提问 #' + item.id : '网页'}</span>}
+                {role === 'reply' && <span className="source">网页</span>}
                 <time dateTime={time}>{clock.format(date)}</time>
                 {role === 'reply' && <CopyText text={text}/>}
               </div>
-              <div className="message">{role === 'reply' ? text : messageText(text)}</div>
+              <MessageBody text={text}/>
             </article>
           </Fragment>;
         })}

@@ -27,7 +27,7 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   if (!allowed(req, env.PUBLISH_TOKEN)) return empty(403);
-  await env.BUCKET.delete(name);
+  await env.BUCKET.delete([name, 'quota.bin']);
   await getDb().delete(replies);
   return empty(204);
 }

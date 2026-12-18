@@ -21,11 +21,9 @@ if (!thread) throw Error('文件首行缺少 Codex 会话标识');
 const read = randomBytes(16).toString('hex');
 const write = randomBytes(32).toString('base64url');
 const key = randomBytes(32).toString('base64url');
-const invite = randomBytes(32).toString('base64url');
 const files = [
   ['private.json', JSON.stringify({base, file, thread, read, write, key}, null, 2)],
-  ['invite', invite],
-  ['../viewer/.dev.vars', 'VIEW_TOKEN=' + read + '\nPUBLISH_TOKEN=' + write + '\nINVITE_TOKEN=' + invite + '\n']
+  ['../viewer/.dev.vars', 'VIEW_TOKEN=' + read + '\nPUBLISH_TOKEN=' + write + '\n']
 ];
 for (const [name] of files) {
   if (existsSync(new URL(name, import.meta.url))) throw Error(name + ' 已存在，请使用独立目录初始化新的共享。');

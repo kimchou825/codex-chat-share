@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import 'katex/dist/katex.min.css';
 import './globals.css';
+import './message.css';
 
 export const metadata: Metadata = {
   title: '对话实况 · Codex',

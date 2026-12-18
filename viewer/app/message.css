@@ -1,0 +1,59 @@
+.message { overflow-wrap: anywhere; min-width: 0; line-height: 1.75 }
+.message :is(p, pre, blockquote, ul, ol, .table-scroll) { margin: .85em 0 }
+.message > :first-child, .message :is(li, blockquote) > :first-child { margin-top: 0 }
+.message > :last-child, .message :is(li, blockquote) > :last-child { margin-bottom: 0 }
+.message :is(h1,h2,h3,h4,h5,h6) {
+  margin: 1.45em 0 .6em;
+  line-height: 1.45;
+  letter-spacing: 0;
+  font-weight: 650;
+  text-wrap: pretty;
+}
+.message h1 { font-size: 1.45em }
+.message h2 { font-size: 1.28em }
+.message h3 { font-size: 1.15em }
+.message :is(h4,h5,h6) { font-size: 1em }
+.message :is(ul,ol) { padding-left: 1.55em }
+.message li + li { margin-top: .3em }
+.message li :is(ul,ol) { margin-block: .3em }
+.message li::marker { color: var(--brand) }
+.message blockquote { margin-inline: 0; border-left: 3px solid var(--brand); padding-left: 1em; color: var(--muted) }
+.message hr { border: 0; border-top: 1px solid var(--line); margin: 1.5em 0 }
+.message pre { border-radius: .65rem; line-height: 1.55 }
+.message pre code { padding: 0; background: none; font: inherit }
+.message .table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  margin-block: 1em;
+}
+.message table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: .95em;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.message :is(th,td) { padding: .66em 1em; text-align: left; vertical-align: top; min-width: 6.5em; overflow-wrap: break-word }
+.message th { background: var(--code); font-weight: 620; color: var(--ink) }
+.message td { border-top: 1px solid var(--line) }
+.message :is(td,th) + :is(td,th) { border-left: 1px solid var(--line) }
+.message tr > :first-child:not(:only-child) { font-weight: 550 }
+.message tbody tr:hover { background: color-mix(in srgb, var(--brand) 5%, transparent) }
+.message .katex { font-size: 1.08em; overflow-wrap: normal }
+.message .katex-display { margin: 0; padding: .5em .2em; overflow-x: auto }
+.message .katex-display > .katex { width: max-content; min-width: 100%; font-size: 1.16em }
+.message .katex-error { color: var(--muted) !important; font-family: ui-monospace, monospace }
+.message :not(.katex-display) > .katex {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding: .35em .2em;
+  margin-block: -.18em;
+}
+@media (max-width: 36rem) {
+  .message :is(th,td) { padding: .62em .75em; min-width: 5.6em }
+  .message .katex-display > .katex { font-size: 1.08em }
+}

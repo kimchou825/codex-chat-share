@@ -1,5 +1,6 @@
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { accountQuota } from './quota.mjs';
 import { receive } from './inbox.mjs';
 import { Thread } from './messages.mjs';
 import { encrypt, publish } from './transport.mjs';
@@ -19,20 +20,36 @@ async function snapshot() {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+let lastQuota = '';
+async function updateQuota() {
+  const quota = await accountQuota();
+  if (existsSync(local('stopped'))) return;
+  const display = quota.windows.map(w => {
+    const reset = w.reset ? '，' + new Date(w.reset).toLocaleString('zh-CN') + ' 重置' : '';
+    return w.label + '剩余 ' + w.left + '%' + reset;
+  }).join(' · ');
+  if (display !== lastQuota) {
+    console.log('Codex 额度 · ' + display);
+    lastQuota = display;
+  }
+  await publish(base,write,await encrypt(quota,key),'/quota');
+}
+
 async function watch() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('请在终端窗口中打开同步');
   if (existsSync(local('stopped'))) {
     console.log('这条链接已停止共享。');
     return;
   }
-  console.log('正在同步当前 Codex 会话。网页收到的消息会显示在这里。');
-  console.log('受邀提问将按编号排入本条 Codex 会话，普通留言仅显示在这里。');
+  console.log('正在同步当前 Codex 会话。');
+  console.log('所有持有链接的人都可以向本会话发起请求，使用你的 Codex 额度和原有审批设置。');
   console.log('关窗或按 Control+C 暂停更新，重新打开即可继续。');
   console.log('暂停期间，持有完整链接的人仍可查看上次同步的内容。');
   console.log('如需撤销链接，请双击同目录的「停止共享.command」。\n');
   const thread = new Thread();
   let sent;
   let nextCheck = 0;
+  let nextQuota = 0;
   while (!existsSync(local('stopped'))) {
     try {
       const messages = await thread.read();
@@ -46,6 +63,13 @@ async function watch() {
         }
         sent = messages;
         console.log(new Date().toLocaleTimeString(), '已同步', sent.length, '条消息');
+      }
+      if (Date.now() >= nextQuota) {
+        nextQuota = Date.now() + 5 * 60_000;
+        updateQuota().catch(() => {
+          console.log('额度暂未更新，一分钟后重试。');
+          nextQuota = Date.now() + 60_000;
+        });
       }
       if (Date.now() >= nextCheck) {
         nextCheck = Date.now() + 2000;
@@ -66,13 +90,10 @@ async function watch() {
 
 switch (process.argv[2]) {
   case 'watch': await watch(); break;
-  case 'invite': {
+  case 'link':
     if (existsSync(local('stopped'))) throw Error('分享已停止');
-    const invite = readFileSync(local('invite'),'utf8').trim();
-    console.log(base + '/#' + read + '.' + key + '.' + invite);
+    console.log(base + '/#' + read + '.' + key);
     break;
-  }
-  case 'link': console.log(base + '/#' + read + '.' + key); break;
   case 'stop':
     writeFileSync(local('stopped'), '');
     await publish(base,write);

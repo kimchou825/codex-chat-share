@@ -1,7 +1,7 @@
 import { open, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 
-export const { thread, file } = JSON.parse(readFileSync(new URL('./private.json', import.meta.url)));
+export const { thread, file, shareAfter = '' } = JSON.parse(readFileSync(new URL('./private.json', import.meta.url)));
 
 export function visibleMessage({ type, payload, timestamp }) {
   if (type !== 'event_msg' || payload.type !== 'item_completed') return;
@@ -14,7 +14,7 @@ export function visibleMessage({ type, payload, timestamp }) {
   if (reply) {
     text = JSON.parse(reply[1]).map(entry => entry.answer).join('\n');
   }
-  if (user && /^【网页提问 #\d+】只运行 /.test(text)) return;
+  if (user && (text.startsWith('【网页 · ') || /^【网页提问 #\d+】只运行 /.test(text))) return;
   if (!user && text.startsWith('>')) {
     text = text.replace(/^>[\s\S]*?\n(?=(?:\*\*)?回复 #\d+(?:\*\*)?\s*\n)/, '');
   }
@@ -27,12 +27,14 @@ export class Thread {
   #messages = [];
   #turns = [];
   #identity;
+  #shareTurn = !shareAfter;
 
   async read() {
     const { size, ino } = await stat(file);
     if (ino !== this.#identity || size < this.#offset) {
       this.#offset = 0;
       this.#identity = ino;
+      this.#shareTurn = !shareAfter;
       this.#messages = [];
       this.#turns = [];
     }
@@ -47,13 +49,14 @@ export class Thread {
           throw Error('会话标识不匹配');
         }
         if (row.type === 'event_msg' && row.payload.type === 'task_started') {
-          this.#turns.push(this.#messages.length);
+          this.#shareTurn = !shareAfter || row.timestamp > shareAfter;
+          if (this.#shareTurn) this.#turns.push(this.#messages.length);
         }
         if (row.type === 'event_msg' && row.payload.type === 'thread_rolled_back') {
           const removed = this.#turns.splice(-row.payload.num_turns);
           if (removed.length) this.#messages = this.#messages.slice(0, removed[0]);
         }
-        const msg = visibleMessage(row);
+        const msg = this.#shareTurn && visibleMessage(row);
         if (msg) this.#messages = [...this.#messages, msg];
         this.#offset += end - start + 1;
       }

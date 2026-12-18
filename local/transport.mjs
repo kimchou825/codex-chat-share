@@ -8,8 +8,8 @@ export async function encrypt(messages, key) {
   return Buffer.concat([iv, Buffer.from(cipher)]);
 }
 
-export async function publish(url, token, body) {
-  const response = await fetch(new URL('/messages', url), {
+export async function publish(url, token, body, route = '/messages') {
+  const response = await fetch(new URL(route, url), {
     method: body ? 'PUT' : 'DELETE',
     headers: {'X-Share-Token':token, 'Content-Type':'application/octet-stream'},
     body, redirect:'error', signal:AbortSignal.timeout(20000)
