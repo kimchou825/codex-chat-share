@@ -28,6 +28,8 @@ export class Thread {
   #turns = [];
   #identity;
   #shareTurn;
+  #context;
+  #effort;
   constructor(source = {thread,file,shareAfter}) {
     this.source = source;
     this.#shareTurn = !source.shareAfter;
@@ -40,6 +42,7 @@ export class Thread {
     if (ino !== this.#identity || size < this.#offset) {
       this.#offset = 0;
       this.#identity = ino;
+      this.#context = undefined;
       this.#shareTurn = !shareAfter;
       this.#messages = [];
       this.#turns = [];
@@ -55,8 +58,12 @@ export class Thread {
           throw Error('会话标识不匹配');
         }
         if (!room && row.type === 'session_meta') this.options.cwd = row.payload.cwd;
-        if (!room && row.type === 'turn_context') {
-          const {model, approval_policy, approvals_reviewer, sandbox_policy} = row.payload;
+        if (row.type === 'turn_context') {
+          const {model, effort, approval_policy, approvals_reviewer, sandbox_policy} = row.payload;
+          if (model !== this.options.model || effort !== this.#effort) {
+            this.#effort = effort;
+            this.#messages = this.#messages.slice();
+          }
           this.options = {cwd:this.options.cwd, model, approvalPolicy:approval_policy,
             approvalsReviewer:approvals_reviewer, sandbox:sandbox_policy?.type};
         }
@@ -68,9 +75,22 @@ export class Thread {
           const removed = this.#turns.splice(-row.payload.num_turns);
           if (removed.length) this.#messages = this.#messages.slice(0, removed[0]);
         }
+        if (this.#shareTurn && row.type === 'event_msg' && row.payload.type === 'token_count') {
+          const info = row.payload.info;
+          const used = info?.last_token_usage?.total_tokens;
+          const limit = info?.model_context_window;
+          if (Number.isFinite(used) && limit > 0 &&
+              (used !== this.#context?.used || limit !== this.#context?.limit)) {
+            this.#context = {used,limit};
+            this.#messages = this.#messages.slice();
+          }
+        }
         const msg = this.#shareTurn && visibleMessage(row);
         if (msg) this.#messages = [...this.#messages, room ? {...msg,room} : msg];
         this.#offset += end - start + 1;
+      }
+      if (this.#messages.length) {
+        this.#messages[this.#messages.length-1] = {...this.#messages.at(-1), context:this.#context, model:this.options.model, effort:this.#effort};
       }
       return this.#messages;
     } finally {

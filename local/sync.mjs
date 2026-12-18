@@ -74,6 +74,7 @@ async function watch() {
       if (Date.now() >= nextCheck) {
         nextCheck = Date.now() + 2000;
         try {
+          await conversations.prune(base,read,write,key);
           await receive(base,read,key,local('last-read'),conversations);
         } catch {
           console.log('接收或转交消息失败，请检查网络及 Codex 应用。将在 10 秒后重试。');

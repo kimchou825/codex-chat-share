@@ -13,7 +13,7 @@ function scrollEnd() {
   window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
-function Composer({session, room, onSent}: {session:Session; room:string; onSent:(reply:Reply) => void}) {
+function Composer({session, room, model, effort, onSent}: {model?:string; effort?:string; session:Session; room:string; onSent:(reply:Reply) => void}) {
   const [nickname,setName] = useState(() => localStorage.getItem('nickname') || '');
   const [drafts, setDrafts] = useState<Record<string,string>>({});
   const draft = drafts[room] || '';
@@ -42,7 +42,7 @@ function Composer({session, room, onSent}: {session:Session; room:string; onSent
       <div className="compose">
         <input aria-label="昵称" placeholder="昵称" title="昵称（选填）" maxLength={16} value={nickname}
           onChange={event => {setName(event.target.value); localStorage.setItem('nickname',event.target.value);}}/>
-        <textarea aria-label="消息" ref={input} placeholder="给 Codex 发消息…" rows={2} maxLength={3000}
+        <textarea aria-label="消息" ref={input} placeholder="给 Codex 发消息…" rows={1} maxLength={3000}
           readOnly={pending} value={draft} onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -52,8 +52,12 @@ function Composer({session, room, onSent}: {session:Session; room:string; onSent
           }}/>
         <button type="submit" disabled={pending || !draft.trim()}>{pending ? '发送中' : '发送'}</button>
       </div>
-      {problem === room ? <div role="alert">发送未确认，消息已保留。请检查连接后重试。</div>
+      <div className="footer-info">{problem === room ? <div role="alert">发送未确认，消息已保留。请检查连接后重试。</div>
         : <div className="hint">消息对所有人可见。各会话上下文独立，共用分享者的 Codex 额度。</div>}
+        <strong>{model || "等待模型信息"}
+          {model && <small>推理强度 {effort || '未提供'}</small>}
+        </strong>
+      </div>
     </form>
   </footer>;
 }
@@ -72,8 +76,11 @@ export default function Home() {
   const [history, setHistory] = useState<Message[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [active, setActive] = useState('main');
+  const current = history.findLast(item => (item.room ?? 'main') === active);
+  const context = current?.context;
+  const pendingArchive = replies.some(r => r.room === active && r.archive);
   const currentRoom = useRef('main');
-  const items = useMemo(() => [...history, ...replies]
+  const items = useMemo(() => [...history, ...replies.filter(r => !r.archive)]
     .filter(item => (item.room ?? 'main') === active)
     .sort((a,b) =>
     a.time.localeCompare(b.time) || (a.role === 'reply' && b.role === 'reply' ? a.id - b.id : 0)
@@ -118,6 +125,9 @@ export default function Home() {
     let closed = false;
     let revision = '';
     let cursor = 0;
+    let seen = 0;
+    let rebuilding = true;
+    const knownRooms = new Set<string>();
     function unavailable(reason: string) {
       setStatus('无法查看');
       setNote(reason);
@@ -139,7 +149,7 @@ export default function Home() {
           const opts = {cache:'no-store' as const, signal:AbortSignal.timeout(10000)};
           const [res, incoming] = await Promise.all([
             fetch('/messages', {...opts, headers:{'X-Share-Token':token,'X-Revision':revision}}),
-            fetch('/replies?after=' + cursor, {...opts,headers:{'X-Share-Token':token}})
+            fetch('/replies?after=' + cursor + '&seen=' + seen, {...opts,headers:{'X-Share-Token':token}})
           ]);
           if (closed) return;
           if (res.status === 410 || incoming.status === 410) return unavailable('当前未共享。请在分享者开始同步后刷新页面。');
@@ -155,14 +165,32 @@ export default function Home() {
             setNote(messages.length ? '' : '等待第一条消息');
             revision = res.headers.get('X-Revision') || '';
           }
+          if (incoming.status === 409) {
+            seen = cursor = 0;
+            knownRooms.clear();
+            rebuilding = true;
+            setReplies([]);
+            timer = window.setTimeout(refresh, 0);
+            return;
+          }
           if (!incoming.ok) throw Error();
           const rows: Row[] = await incoming.json();
           if (rows.length) {
             const decoded = await Promise.all(rows.map(row => unpack(row,key).catch(() => null)));
             if (closed) return;
+            seen += rows.length;
+            for (const r of decoded) if (r) knownRooms.add(r.room);
             append(decoded.filter((r): r is Reply => r !== null));
             cursor = rows[rows.length-1].id;
             if (rows.length === 100) wait = 0;
+          }
+          if (rebuilding && rows.length < 100) {
+            rebuilding = false;
+            if (currentRoom.current !== 'main' && !knownRooms.has(currentRoom.current)) {
+              currentRoom.current = 'main';
+              sessionStorage.removeItem('conversation:' + token);
+              setActive('main');
+            }
           }
           setStatus('自动刷新');
         } catch (e) {
@@ -193,7 +221,15 @@ export default function Home() {
       <span role="status" id="state" className={status === '自动刷新' ? 'live' : 'wait'}>{status}</span>
     </div>
     {session && <QuotaDisplay session={session}/>}
-    {session && <Conversations active={active} replies={replies} choose={choose}/>}
+    {session && <Conversations session={session} onSent={reply => append([reply])} active={active} replies={replies} choose={choose}/>}
+    {session && <div className="context-usage">
+      <span>上下文</span>
+      {context ? <>
+        <progress aria-label="上下文已用比例" max={context.limit} value={context.used}/>
+        <b>{Math.round(context.used / context.limit * 100)}%</b>
+        <span>{context.used.toLocaleString('en-US')} / {context.limit.toLocaleString('en-US')} tokens</span>
+      </> : <span>等待首次用量统计</span>}
+    </div>}
     </header>
     <main>
       {session && !items.length && active !== 'main'
@@ -225,7 +261,8 @@ export default function Home() {
         {active !== 'main' && latest?.role === 'reply' && <p className="pending-answer" role="status">等待 Codex 回复…</p>}
       </section>
     </main>
-    {session && <Composer session={session} room={active} onSent={reply => {
+    {session && pendingArchive && <footer><div className="archive-status" role="status">已请求归档，等待本机同步…</div></footer>}
+    {session && !pendingArchive && <Composer model={current?.model} effort={current?.effort} session={session} room={active} onSent={reply => {
       append([reply]);
       if (reply.room !== currentRoom.current) return;
       follow.current = true;

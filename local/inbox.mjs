@@ -7,10 +7,10 @@ export async function decodeRow(row, key) {
   const data = await crypto.subtle.decrypt({
     name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:Buffer.from(row.question ? 'question' : 'reply')
   },aes,bytes.subarray(12));
-  const {nickname,text,room = 'main'} = JSON.parse(Buffer.from(data));
+  const {nickname,text,sender,archive,room = 'main'} = JSON.parse(Buffer.from(data));
   if (typeof nickname !== 'string' || typeof text !== 'string' || !text.trim()) throw Error('无效留言');
   if (room !== 'main' && (typeof room !== 'string' || !/^[0-9a-f-]{36}$/.test(room))) throw Error('无效会话');
-  return {room,nickname:stripVTControlCharacters(nickname || '访客'),text:stripVTControlCharacters(text)};
+  return {room,sender,archive:archive === true,nickname:stripVTControlCharacters(nickname || '访客'),text:stripVTControlCharacters(text)};
 }
 
 export async function receive(base, token, key, marker, conversations) {
