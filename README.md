@@ -1,0 +1,66 @@
+# Codex Chat Share
+
+把一条 Codex 会话同步到网页。访客可以查看历史消息、跟随更新、用昵称留言。持有提问邀请链接的访客还可以把问题排入同一条 Codex 会话，回复会同步给所有查看者。
+
+| 入口 | 功能 |
+| --- | --- |
+| 开始同步 | 读取指定会话，上传加密的消息，接收网页留言和提问 |
+| 复制查看链接 | 查看对话并留言，普通留言只显示在网页和同步终端 |
+| 复制提问邀请链接 | 额外允许向当前会话提问，自动回复会消耗分享者的 Codex 用量 |
+| 停止共享 | 停止本地同步，删除站点上的会话副本和留言 |
+
+关闭同步窗口或按 Control+C 可以暂停同步。暂停期间，网页保留最后一次同步的记录，仍可接收留言。重新打开同步窗口后会补齐消息。
+
+## 本机试用
+
+使用 Node.js 24、npm 和一份 Codex 会话文件。macOS 用户可以在 `~/.codex/sessions/年/月/日/` 下找到以会话 ID 结尾的 `rollout-*.jsonl`。选择文件前先确认其中的历史消息适合分享。
+
+在仓库根目录运行以下命令，将示例路径换成选中的文件。初始化只生成本地配置，启动同步后才会上传消息。
+
+```bash
+node local/init.mjs "/path/to/rollout-SESSION.jsonl"
+cd viewer
+npm ci
+npm run build
+```
+
+首次创建本地数据库时，在 `viewer/` 下按顺序运行建表脚本。后续启动只需运行最后一行。
+
+```bash
+for file in drizzle/*.sql; do
+  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
+    d1 execute DB --local --config dist/server/wrangler.json \
+    --persist-to .wrangler/state --file "$file" || break
+done
+npm run dev -- --hostname 127.0.0.1
+```
+
+在第二个终端切回仓库根目录，运行 `node local/sync.mjs watch`。看到已同步的消息条数后，在第三个终端运行 `node local/sync.mjs link`，用浏览器打开输出的完整链接。默认地址 `http://127.0.0.1:5173` 仅供本机使用。
+
+macOS 也可以双击 [聊天共享](./聊天共享/) 下的四个脚本。提问功能使用 ChatGPT Mac 应用内置的 `codex queue`，需要保持目标会话和同步窗口打开。请只把邀请链接交给信任的人。
+
+## 跨设备使用
+
+每个站点对应一条会话。将 [viewer](./viewer/) 部署到支持 Cloudflare Workers、D1 和 R2 的 HTTPS 站点。为站点绑定名为 `DB` 的 D1 数据库和名为 `BUCKET` 的 R2 存储桶，按文件名顺序应用 [数据库迁移](./viewer/drizzle/) 中的 SQL。
+
+新建共享时可直接指定站点地址。
+
+```bash
+node local/init.mjs "/path/to/rollout-SESSION.jsonl" https://share.example.com
+```
+
+将生成的 `viewer/.dev.vars` 中的 `VIEW_TOKEN`、`PUBLISH_TOKEN` 和 `INVITE_TOKEN` 配置为站点的同名密钥。若从本机试用切换到独立站点，先暂停同步，将 `local/private.json` 中的 `base` 改为站点根地址，使用同一组站点密钥。站点就绪后再开启同步并复制链接。
+
+## 数据与权限
+
+[本地同步程序](./local/) 提取用户文本、助手进度和最终回复。会话内容用 AES-GCM 加密后存入 R2，网页留言单独加密后存入 D1。网页在浏览器中解密。完整链接的 `#` 后面包含解密密钥，任何持有完整链接的人都能看到该会话已同步的历史和后续内容。
+
+`local/private.json`、`local/invite`、`viewer/.dev.vars` 和本地提问队列由各自的共享实例保管。不要将这些文件提交到 Git 或发送给访客。
+
+| 命令 | 用途 |
+| --- | --- |
+| `node local/sync.mjs watch` | 启动同步 |
+| `node local/sync.mjs link` | 输出普通链接 |
+| `node local/sync.mjs invite` | 输出提问邀请链接 |
+| `node local/sync.mjs verify` | 比较本地会话和站点上的解密结果 |
+| `node local/sync.mjs stop` | 停止共享并确认云端副本已删除 |

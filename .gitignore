@@ -1,0 +1,11 @@
+.DS_Store
+*.log
+*.tar.gz
+*.jsonl
+/local/private.json
+/local/invite
+/local/questions/
+/local/last-read
+/local/stopped
+/local/new-private.json
+/local/new-invite
