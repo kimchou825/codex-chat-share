@@ -2,7 +2,7 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { accountQuota } from './quota.mjs';
 import { receive } from './inbox.mjs';
-import { Thread } from './messages.mjs';
+import { Conversations } from './conversations.mjs';
 import { encrypt, publish } from './transport.mjs';
 
 const local = file => new URL(file, import.meta.url);
@@ -41,18 +41,18 @@ async function watch() {
     console.log('这条链接已停止共享。');
     return;
   }
-  console.log('正在同步当前 Codex 会话。');
-  console.log('所有持有链接的人都可以向本会话发起请求，使用你的 Codex 额度和原有审批设置。');
+  console.log('正在同步原始会话和网页新建的会话。');
+  console.log('所有持有链接的人都可以新建会话、发起请求，使用你的 Codex 额度和原有审批设置。');
   console.log('关窗或按 Control+C 暂停更新，重新打开即可继续。');
   console.log('暂停期间，持有完整链接的人仍可查看上次同步的内容。');
   console.log('如需撤销链接，请双击同目录的「停止共享.command」。\n');
-  const thread = new Thread();
+  const conversations = new Conversations();
   let sent;
   let nextCheck = 0;
   let nextQuota = 0;
   while (!existsSync(local('stopped'))) {
     try {
-      const messages = await thread.read();
+      const messages = await conversations.read();
       if (messages !== sent) {
         const body = await encrypt(messages,key);
         if (existsSync(local('stopped'))) return;
@@ -74,7 +74,7 @@ async function watch() {
       if (Date.now() >= nextCheck) {
         nextCheck = Date.now() + 2000;
         try {
-          await receive(base,read,key,local('last-read'));
+          await receive(base,read,key,local('last-read'),conversations);
         } catch {
           console.log('接收或转交消息失败，请检查网络及 Codex 应用。将在 10 秒后重试。');
           nextCheck = Date.now() + 10000;
@@ -101,7 +101,7 @@ switch (process.argv[2]) {
     console.log('已停止共享，云端的加密副本已删除。');
     break;
   case 'verify': {
-    const messages = await new Thread().read();
+    const messages = await new Conversations().read();
     const remote = await snapshot();
     console.log({local: messages.length, remote:remote?.length, identical:JSON.stringify(messages) === JSON.stringify(remote)});
     break;

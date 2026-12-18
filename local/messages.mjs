@@ -27,9 +27,15 @@ export class Thread {
   #messages = [];
   #turns = [];
   #identity;
-  #shareTurn = !shareAfter;
+  #shareTurn;
+  constructor(source = {thread,file,shareAfter}) {
+    this.source = source;
+    this.#shareTurn = !source.shareAfter;
+    this.options = {};
+  }
 
   async read() {
+    const {file,thread,room,shareAfter} = this.source;
     const { size, ino } = await stat(file);
     if (ino !== this.#identity || size < this.#offset) {
       this.#offset = 0;
@@ -48,6 +54,12 @@ export class Thread {
         if (this.#offset === 0 && (row.type !== 'session_meta' || row.payload.id !== thread)) {
           throw Error('会话标识不匹配');
         }
+        if (!room && row.type === 'session_meta') this.options.cwd = row.payload.cwd;
+        if (!room && row.type === 'turn_context') {
+          const {model, approval_policy, approvals_reviewer, sandbox_policy} = row.payload;
+          this.options = {cwd:this.options.cwd, model, approvalPolicy:approval_policy,
+            approvalsReviewer:approvals_reviewer, sandbox:sandbox_policy?.type};
+        }
         if (row.type === 'event_msg' && row.payload.type === 'task_started') {
           this.#shareTurn = !shareAfter || row.timestamp > shareAfter;
           if (this.#shareTurn) this.#turns.push(this.#messages.length);
@@ -57,7 +69,7 @@ export class Thread {
           if (removed.length) this.#messages = this.#messages.slice(0, removed[0]);
         }
         const msg = this.#shareTurn && visibleMessage(row);
-        if (msg) this.#messages = [...this.#messages, msg];
+        if (msg) this.#messages = [...this.#messages, room ? {...msg,room} : msg];
         this.#offset += end - start + 1;
       }
       return this.#messages;

@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Conversations } from './Conversations';
 import { MessageBody } from './Message';
 
 import { QuotaDisplay } from './Quota';
@@ -12,9 +13,11 @@ function scrollEnd() {
   window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
-function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => void}) {
+function Composer({session, room, onSent}: {session:Session; room:string; onSent:(reply:Reply) => void}) {
   const [nickname,setName] = useState(() => localStorage.getItem('nickname') || '');
-  const [draft, setDraft] = useState('');
+  const [drafts, setDrafts] = useState<Record<string,string>>({});
+  const draft = drafts[room] || '';
+  const setDraft = (value: string) => setDrafts(prev => ({...prev,[room]:value}));
   const [pending,setPending] = useState(false);
   const [problem,setProblem] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -24,11 +27,11 @@ function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => v
     setPending(true);
     setProblem('');
     try {
-      const reply = await send(session, draft.trim(), nickname.trim());
+      const reply = await send(session, draft.trim(), nickname.trim(), room);
       setDraft('');
       onSent(reply);
     } catch {
-      setProblem('发送未确认，消息已保留。请检查连接后重试。');
+      setProblem(room);
     } finally {
       setPending(false);
       input.current?.focus();
@@ -49,8 +52,8 @@ function Composer({session, onSent}: {session:Session; onSent:(reply:Reply) => v
           }}/>
         <button type="submit" disabled={pending || !draft.trim()}>{pending ? '发送中' : '发送'}</button>
       </div>
-      {problem ? <div role="alert">{problem}</div>
-        : <div className="hint">消息对所有人可见。同步开启后，Codex 会在同一会话中处理请求。</div>}
+      {problem === room ? <div role="alert">发送未确认，消息已保留。请检查连接后重试。</div>
+        : <div className="hint">消息对所有人可见。各会话上下文独立，共用分享者的 Codex 额度。</div>}
     </form>
   </footer>;
 }
@@ -68,9 +71,13 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [history, setHistory] = useState<Message[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
-  const items = useMemo(() => [...history, ...replies].sort((a,b) =>
+  const [active, setActive] = useState('main');
+  const currentRoom = useRef('main');
+  const items = useMemo(() => [...history, ...replies]
+    .filter(item => (item.room ?? 'main') === active)
+    .sort((a,b) =>
     a.time.localeCompare(b.time) || (a.role === 'reply' && b.role === 'reply' ? a.id - b.id : 0)
-  ), [history,replies]);
+  ), [history,replies,active]);
   function append(incoming: Reply[]) {
     if (!incoming.length) return;
     setReplies(old => {
@@ -84,10 +91,19 @@ export default function Home() {
   const [jump, setJump] = useState('');
   const follow = useRef(true);
 
+  function choose(room: string) {
+    if (!session) return;
+    sessionStorage.setItem('conversation:' + session.token, room);
+    currentRoom.current = room;
+    setActive(room);
+    setJump('');
+    follow.current = true;
+  }
+  const latest = items.at(-1);
   useEffect(() => {
-    if (items.length && follow.current) scrollEnd();
-    else if (items.length) setJump('查看新消息');
-  }, [items]);
+    if (follow.current) scrollEnd();
+    else if (latest) setJump('查看新消息');
+  }, [active, items.length, latest?.time]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -115,6 +131,8 @@ export default function Home() {
       const connection = await openLink();
       if (!connection) return unavailable('请打开分享者发来的完整链接，包含 # 后面的部分。');
       const {key, token} = connection;
+      currentRoom.current = sessionStorage.getItem('conversation:' + token) || 'main';
+      setActive(currentRoom.current);
       async function refresh() {
         let wait = 2000;
         try {
@@ -175,9 +193,13 @@ export default function Home() {
       <span role="status" id="state" className={status === '自动刷新' ? 'live' : 'wait'}>{status}</span>
     </div>
     {session && <QuotaDisplay session={session}/>}
+    {session && <Conversations active={active} replies={replies} choose={choose}/>}
     </header>
     <main>
-      {note && !items.length && <p id="note">{note}</p>}
+      {session && !items.length && active !== 'main'
+        ? <div className="empty-room"><h2>从新话题开始</h2>
+            <p>发送第一条消息后，Codex 会创建独立会话。持有共享链接的人都能看到这段对话。</p></div>
+        : note && !items.length && <p id="note">{note}</p>}
       <section aria-label="聊天记录">
         {items.map((item, i) => {
           const {role,time,text} = item;
@@ -200,12 +222,14 @@ export default function Home() {
             </article>
           </Fragment>;
         })}
+        {active !== 'main' && latest?.role === 'reply' && <p className="pending-answer" role="status">等待 Codex 回复…</p>}
       </section>
     </main>
-    {session && <Composer session={session} onSent={reply => {
+    {session && <Composer session={session} room={active} onSent={reply => {
+      append([reply]);
+      if (reply.room !== currentRoom.current) return;
       follow.current = true;
       setJump('');
-      append([reply]);
       scrollEnd();
     }}/>}
     {jump && <button id="latest" onClick={scrollEnd}>{jump}</button>}
